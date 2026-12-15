@@ -38,11 +38,16 @@ arrayts = (Array, JLArray)
     rng = StableRNG(123)
     x = arrayt(randn(rng, elt, 4, 4))
     a = SerializedArray(x)
-    # `eigen` and `svd` of a `JLArray` scalar-index inside LinearAlgebra.
+    # `eigen` and `svd` of a `JLArray` scalar-index inside LinearAlgebra (for `svd`, in the
+    # singular value truncation added in Julia 1.13). `eigen(a)` and `svd(a)` copy the
+    # wrapped array and call the same functions on it, so both sides of each comparison need
+    # `@allowscalar`. The copy itself is checked without `@allowscalar` in `test_basics.jl`.
     @test @allowscalar(eigen(a) == eigen(x))
     Q, R = qr(a)
     Qₓ, Rₓ = qr(x)
     @test Q == Qₓ
     @test R == Rₓ
-    @test @allowscalar(svd(a) == svd(x))
+    F = @allowscalar svd(a)
+    @test F == @allowscalar(svd(x))
+    @test F.U isa arrayt
 end
