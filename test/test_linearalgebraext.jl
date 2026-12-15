@@ -47,7 +47,6 @@ arrayts = (Array, JLArray)
     Qₓ, Rₓ = qr(x)
     @test Q == Qₓ
     @test R == Rₓ
-    F = @allowscalar svd(a)
-    @test F == @allowscalar(svd(x))
-    @test F.U isa arrayt
+    @test @allowscalar(svd(a) == svd(x))
+    @test @allowscalar(svd(a)).U isa arrayt
 end
