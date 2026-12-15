@@ -2,7 +2,7 @@ using JLArrays: JLArray
 using LinearAlgebra: eigen, qr, svd
 using SerializedArrays: SerializedArray
 using StableRNGs: StableRNG
-using Test: @test, @test_broken, @testset
+using Test: @test, @testset
 using TestExtras: @constinferred
 
 elts = (Float32, Float64, Complex{Float32}, Complex{Float64})
@@ -48,9 +48,5 @@ arrayts = (Array, JLArray)
     @test R == Rₓ
     # On Julia 1.13, `LinearAlgebra.svd!` truncates the singular values with
     # `LinearAlgebra._count_svdvals`, which scalar-indexes them.
-    if arrayt == JLArray && VERSION ≥ v"1.13"
-        @test_broken svd(a) == svd(x)
-    else
-        @test svd(a) == svd(x)
-    end
+    @test svd(a) == svd(x) broken = (arrayt == JLArray && VERSION ≥ v"1.13")
 end
