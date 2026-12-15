@@ -1,3 +1,4 @@
+using GPUArraysCore: @allowscalar
 using JLArrays: JLArray
 using LinearAlgebra: eigen, qr, svd
 using SerializedArrays: SerializedArray
@@ -37,16 +38,11 @@ arrayts = (Array, JLArray)
     rng = StableRNG(123)
     x = arrayt(randn(rng, elt, 4, 4))
     a = SerializedArray(x)
-    # `LinearAlgebra.eigen(::JLArray)` is broken with
-    # a scalar indexing issue.
-    if arrayt ≠ JLArray
-        @test eigen(a) == eigen(x)
-    end
+    # `eigen` and `svd` of a `JLArray` scalar-index inside LinearAlgebra.
+    @test @allowscalar(eigen(a) == eigen(x))
     Q, R = qr(a)
     Qₓ, Rₓ = qr(x)
     @test Q == Qₓ
     @test R == Rₓ
-    # On Julia 1.13, `LinearAlgebra.svd!` truncates the singular values with
-    # `LinearAlgebra._count_svdvals`, which scalar-indexes them.
-    @test svd(a) == svd(x) broken = (arrayt == JLArray && VERSION ≥ v"1.13")
+    @test @allowscalar(svd(a) == svd(x))
 end
