@@ -135,10 +135,10 @@ function DiskArrays.readblock!(
         a::SerializedArray{<:Any, N}, aout, i::Vararg{AbstractUnitRange, N}
     ) where {N}
     if i == axes(a)
-        aout .= deepmemory(a)
+        copyto!(aout, deepmemory(a))
         return a
     end
-    aout .= @view memory(a)[i...]
+    copyto!(aout, memory(a)[i...])
     return a
 end
 function DiskArrays.writeblock!(
@@ -169,11 +169,9 @@ Base.parent(a::PermutedSerializedArray) = getfield(a, :parent)
 
 file(a::PermutedSerializedArray) = file(parent(a))
 
-# TODO: Use `TypeParameterAccessors.jl`.
 perm(a::PermutedDimsArray{<:Any, <:Any, p}) where {p} = p
 perm(a::PermutedDiskArray{<:Any, <:Any, p}) where {p} = p
 perm(a::PermutedSerializedArray{<:Any, <:Any, p}) where {p} = p
-# TODO: Use `TypeParameterAccessors.jl`.
 iperm(a::PermutedDimsArray{<:Any, <:Any, <:Any, ip}) where {ip} = ip
 iperm(a::PermutedDiskArray{<:Any, <:Any, ip}) where {ip} = ip
 iperm(a::PermutedSerializedArray{<:Any, <:Any, <:Any, ip}) where {ip} = ip
@@ -278,10 +276,10 @@ function DiskArrays.readblock!(
         a::ReshapedSerializedArray{<:Any, N}, aout, i::Vararg{AbstractUnitRange, N}
     ) where {N}
     if i == axes(a)
-        aout .= memory(a)
+        copyto!(aout, memory(a))
         return a
     end
-    aout .= @view memory(a)[i...]
+    copyto!(aout, memory(a)[i...])
     return nothing
 end
 function DiskArrays.writeblock!(
@@ -328,9 +326,10 @@ end
 DiskArrays.haschunks(a::SubSerializedArray) = Unchunked()
 function DiskArrays.readblock!(a::SubSerializedArray, aout, i::OrdinalRange...)
     if i == axes(a)
-        aout .= deepmemory(a)
+        copyto!(aout, deepmemory(a))
+        return nothing
     end
-    aout[i...] = memory(view(a, i...))
+    copyto!(aout, memory(view(a, i...)))
     return nothing
 end
 function DiskArrays.writeblock!(a::SubSerializedArray, ain, i::OrdinalRange...)
@@ -379,7 +378,7 @@ function DiskArrays.readblock!(a::TransposeSerializedArray, aout, i::OrdinalRang
     return nothing
 end
 function DiskArrays.writeblock!(a::TransposeSerializedArray, ain, i::OrdinalRange...)
-    writeblock!(parent(a), transpose(aout), reverse(i)...)
+    writeblock!(parent(a), transpose(ain), reverse(i)...)
     return nothing
 end
 
@@ -419,7 +418,7 @@ function DiskArrays.readblock!(a::AdjointSerializedArray, aout, i::OrdinalRange.
     return nothing
 end
 function DiskArrays.writeblock!(a::AdjointSerializedArray, ain, i::OrdinalRange...)
-    writeblock!(parent(a), adjoint(aout), reverse(i)...)
+    writeblock!(parent(a), adjoint(ain), reverse(i)...)
     return nothing
 end
 

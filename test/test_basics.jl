@@ -23,6 +23,7 @@ arrayts = (Array, JLArray)
     @test disk(a) === a
     @test disk(x) == a
     @test disk(x) isa SerializedArray{elt, 2, <:arrayt{elt, 2}}
+    @test a[2:3, 1:2] == x[2:3, 1:2]
 
     x = arrayt(zeros(elt, 4, 4))
     a = SerializedArray(x)
@@ -67,6 +68,10 @@ arrayts = (Array, JLArray)
     @test similar(a) isa arrayt{elt, 2}
     @test copy(a) == transpose(x)
     @test copy(2a) == 2transpose(x)
+    @allowscalar begin
+        a[1, 2] = 3
+        @test a[1, 2] == 3
+    end
 
     rng = StableRNG(123)
     x = arrayt(randn(rng, elt, 4, 4))
@@ -75,6 +80,10 @@ arrayts = (Array, JLArray)
     @test similar(a) isa arrayt{elt, 2}
     @test copy(a) == adjoint(x)
     @test copy(2a) == 2adjoint(x)
+    @allowscalar begin
+        a[1, 2] = 3
+        @test a[1, 2] == 3
+    end
 
     rng = StableRNG(123)
     x = arrayt(randn(rng, elt, 4, 4))
