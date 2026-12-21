@@ -2,22 +2,75 @@ module SerializedArrays
 
 export SerializedArray, disk, memory
 
+using Adapt: Adapt, adapt
 using Base.PermutedDimsArrays: genperm
 using ConstructionBase: constructorof
 using DiskArrays:
     DiskArrays, AbstractDiskArray, PermutedDiskArray, Unchunked, readblock!, writeblock!
 using Serialization: deserialize, serialize
 
-adapt_serialized(to, x) = adapt_structure_serialized(to, x)
-adapt_serialized(to) = Base.Fix1(adapt_structure_serialized, to)
-adapt_structure_serialized(to, x) = adapt_storage_serialized(to, x)
-adapt_storage_serialized(to, x) = x
+"""
+    disk(x)
 
-struct DeepMemoryAdaptor end
-deepmemory(x) = adapt_serialized(DeepMemoryAdaptor(), x)
+Move the arrays in `x` to disk, as `SerializedArray`s. `x` can be an array or any object
+that defines `Adapt.adapt_structure`, such as a `Tuple` or `NamedTuple` of arrays, in which
+case the arrays inside it are moved to disk.
 
-struct MemoryAdaptor end
-memory(x) = adapt_serialized(MemoryAdaptor(), x)
+An array of numbers is serialized whole, including common wrappers like `SubArray`,
+`PermutedDimsArray`, `Transpose` and `Adjoint`. An array of other objects, like an array of
+arrays, keeps its structure and has its elements moved to disk.
+"""
+disk(x) = adapt(DiskAdaptor(), x)
+
+"""
+    memory(x)
+
+Load the `SerializedArray`s in `x` back into memory. The inverse of [`disk`](@ref).
+"""
+memory(x) = adapt(MemoryAdaptor(), x)
+
+deepmemory(x) = adapt(DeepMemoryAdaptor(), x)
+
+struct DiskAdaptor end
+
+abstract type AbstractMemoryAdaptor end
+struct MemoryAdaptor <: AbstractMemoryAdaptor end
+# Like `MemoryAdaptor` but keeps permutations lazy.
+struct DeepMemoryAdaptor <: AbstractMemoryAdaptor end
+
+# Arrays of numbers (or other isbits values) are serialized whole, arrays of other objects
+# (like arrays of arrays) have their elements adapted.
+serialize_whole(a::AbstractArray) = isbitstype(eltype(a)) || eltype(a) <: Number
+
+function Adapt.adapt_storage(to::DiskAdaptor, a::AbstractArray)
+    return serialize_whole(a) ? SerializedArray(a) : map(adapt(to), a)
+end
+Adapt.adapt_storage(::DiskAdaptor, r::AbstractRange) = r
+
+# Serialize array wrappers whole instead of recursing into them, which is what
+# `Adapt.adapt_structure` does for them by default.
+function adapt_wrapper_disk(to::DiskAdaptor, a::AbstractArray, wrappertype::Type)
+    serialize_whole(a) ||
+        return invoke(Adapt.adapt_structure, Tuple{Any, wrappertype}, to, a)
+    return SerializedArray(a)
+end
+# Adapt defines separate methods for the reshaped and non-reshaped `ReinterpretArray`.
+for W in (
+        unique(
+            map(
+                T -> Base.typename(T).wrapper,
+                Base.uniontypes(Base.unwrap_unionall(Adapt.WrappedArray))
+            )
+        )...,
+        Base.NonReshapedReinterpretArray,
+        Base.ReshapedReinterpretArray,
+    )
+    @eval Adapt.adapt_structure(to::DiskAdaptor, a::$W) = adapt_wrapper_disk(to, a, $W)
+end
+
+function Adapt.adapt_storage(to::AbstractMemoryAdaptor, a::AbstractArray)
+    return serialize_whole(a) ? a : map(adapt(to), a)
+end
 
 #
 # AbstractSerializedArray
@@ -27,7 +80,7 @@ abstract type AbstractSerializedArray{T, N} <: AbstractDiskArray{T, N} end
 const AbstractSerializedMatrix{T} = AbstractSerializedArray{T, 2}
 const AbstractSerializedVector{T} = AbstractSerializedArray{T, 1}
 
-disk(a::AbstractSerializedArray) = a
+Adapt.adapt_structure(::DiskAdaptor, a::AbstractSerializedArray) = a
 
 function Base.copy(a::AbstractSerializedArray)
     return copy(memory(a))
@@ -90,8 +143,6 @@ file(a::SerializedArray) = getfield(a, :file)
 Base.axes(a::SerializedArray) = getfield(a, :axes)
 arraytype(a::SerializedArray{<:Any, <:Any, A}) where {A} = A
 
-disk(a::AbstractArray) = SerializedArray(a)
-
 function SerializedArray(file::String, a::AbstractArray)
     serialize(file, a)
     ax = axes(a)
@@ -105,6 +156,10 @@ function Base.convert(arrayt::Type{<:SerializedArray}, a::AbstractArray)
     return arrayt(a)
 end
 
+function Adapt.adapt_storage(arrayt::Type{<:SerializedArray}, a::AbstractArray)
+    return convert(arrayt, a)
+end
+
 function Base.similar(a::SerializedArray, elt::Type, dims::Tuple{Vararg{Int}})
     return constructorof(arraytype(a)){elt}(undef, dims...)
 end
@@ -113,12 +168,7 @@ function _memory(a::SerializedArray)
     return deserialize(file(a))::arraytype(a)
 end
 
-function adapt_storage_serialized(::DeepMemoryAdaptor, a::SerializedArray)
-    return _memory(a)
-end
-function adapt_storage_serialized(::MemoryAdaptor, a::SerializedArray)
-    return _memory(a)
-end
+Adapt.adapt_storage(::AbstractMemoryAdaptor, a::SerializedArray) = _memory(a)
 
 function Base.copy(a::SerializedArray)
     return memory(a)
@@ -194,12 +244,12 @@ function Base.similar(a::PermutedSerializedArray, elt::Type, dims::Tuple{Vararg{
     return similar(parent(a), elt, dims)
 end
 
-function adapt_structure_serialized(to, a::PermutedSerializedArray)
-    return PermutedDimsArray(adapt_serialized(to, parent(a)), perm(a))
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::PermutedSerializedArray)
+    return PermutedDimsArray(adapt(to, parent(a)), perm(a))
 end
 
 # Special case to eagerly instantiate permutations.
-function adapt_structure_serialized(to::MemoryAdaptor, a::PermutedSerializedArray)
+function Adapt.adapt_structure(::MemoryAdaptor, a::PermutedSerializedArray)
     return copy(deepmemory(a))
 end
 
@@ -256,8 +306,8 @@ function Base.similar(a::ReshapedSerializedArray, elt::Type, dims::Tuple{Vararg{
     return similar(parent(a), elt, dims)
 end
 
-function adapt_structure_serialized(to, a::ReshapedSerializedArray)
-    return reshape(adapt_serialized(to, parent(a)), axes(a))
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::ReshapedSerializedArray)
+    return reshape(adapt(to, parent(a)), axes(a))
 end
 function Base.copy(a::ReshapedSerializedArray)
     # `memory` instantiates `PermutedSerializedArray`, which is
@@ -319,8 +369,8 @@ Base.axes(a::SubSerializedArray) = axes(a.sub_parent)
 Base.parent(a::SubSerializedArray) = parent(a.sub_parent)
 Base.parentindices(a::SubSerializedArray) = parentindices(a.sub_parent)
 
-function adapt_structure_serialized(to, a::SubSerializedArray)
-    return view(adapt_serialized(to, parent(a)), parentindices(a)...)
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::SubSerializedArray)
+    return view(adapt(to, parent(a)), parentindices(a)...)
 end
 
 DiskArrays.haschunks(a::SubSerializedArray) = Unchunked()
@@ -368,8 +418,8 @@ function Base.similar(a::TransposeSerializedArray, elt::Type, dims::Tuple{Vararg
     return similar(parent(a), elt, dims)
 end
 
-function adapt_structure_serialized(to, a::TransposeSerializedArray)
-    return transpose(adapt_serialized(to, parent(a)))
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::TransposeSerializedArray)
+    return transpose(adapt(to, parent(a)))
 end
 
 haschunks(a::TransposeSerializedArray) = Unchunked()
@@ -408,8 +458,8 @@ function Base.similar(a::AdjointSerializedArray, elt::Type, dims::Tuple{Vararg{I
     return similar(parent(a), elt, dims)
 end
 
-function adapt_structure_serialized(to, a::AdjointSerializedArray)
-    return adjoint(adapt_serialized(to, parent(a)))
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::AdjointSerializedArray)
+    return adjoint(adapt(to, parent(a)))
 end
 
 haschunks(a::AdjointSerializedArray) = Unchunked()
@@ -458,15 +508,10 @@ end
 Base.size(a::BroadcastSerializedArray) = size(a.broadcasted)
 Base.broadcastable(a::BroadcastSerializedArray) = a.broadcasted
 
-function adapt_structure_serialized(to, a::BroadcastSerializedArray)
+function Adapt.adapt_structure(to::AbstractMemoryAdaptor, a::BroadcastSerializedArray)
     return Base.Broadcast.broadcasted(
-        a.broadcasted.f, map(adapt_serialized(to), a.broadcasted.args)...
+        a.broadcasted.f, map(adapt(to), a.broadcasted.args)...
     )
-end
-
-# Special case to eagerly instantiate broadcasts.
-function adapt_storage_serialized(::MemoryAdaptor, a::BroadcastSerializedArray)
-    return copy(a)
 end
 
 function Base.copy(broadcasted::Broadcasted{SerializedArrayStyle{N}}) where {N}
