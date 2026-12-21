@@ -138,7 +138,7 @@ function DiskArrays.readblock!(
         copyto!(aout, deepmemory(a))
         return a
     end
-    copyto!(aout, memory(a)[i...])
+    copyto!(aout, @view memory(a)[i...])
     return a
 end
 function DiskArrays.writeblock!(
@@ -279,7 +279,7 @@ function DiskArrays.readblock!(
         copyto!(aout, memory(a))
         return a
     end
-    copyto!(aout, memory(a)[i...])
+    copyto!(aout, @view memory(a)[i...])
     return nothing
 end
 function DiskArrays.writeblock!(
