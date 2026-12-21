@@ -329,7 +329,7 @@ function DiskArrays.readblock!(a::SubSerializedArray, aout, i::OrdinalRange...)
         copyto!(aout, deepmemory(a))
         return nothing
     end
-    copyto!(aout, memory(view(a, i...)))
+    copyto!(aout, @view memory(a)[i...])
     return nothing
 end
 function DiskArrays.writeblock!(a::SubSerializedArray, ain, i::OrdinalRange...)
