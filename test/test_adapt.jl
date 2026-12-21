@@ -99,7 +99,8 @@ end
 end
 
 # An array type whose `adapt_structure` recurses into its storage, like a GPU-friendly
-# structured array.
+# structured array. Not loaded back with `memory`, since a type defined inside a
+# `@safetestset` module can't be deserialized.
 struct Doubled{T, A <: AbstractVector{T}} <: AbstractVector{T}
     parent::A
 end
@@ -111,7 +112,6 @@ Adapt.adapt_structure(to, a::Doubled) = Doubled(adapt(to, a.parent))
     a = Doubled(randn(StableRNG(123), 3))
     d = disk(a)
     @test d isa SerializedArray{Float64, 1, typeof(a)}
-    @test memory(d) == a
     c = disk((; a))
     @test c.a isa SerializedArray{Float64, 1, typeof(a)}
 end
