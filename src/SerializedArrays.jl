@@ -45,12 +45,13 @@ serialize_whole(a::AbstractArray) = isbitstype(eltype(a)) || eltype(a) <: Number
 # `DiskAdaptor` overloads `adapt` itself, so that arrays of numbers are serialized whole
 # instead of `adapt_structure` recursing into wrappers and custom array types.
 function Adapt.adapt(to::DiskAdaptor, a::AbstractArray)
-    return serialize_whole(a) ? SerializedArray(a) : map(adapt(to), a)
+    return serialize_whole(a) ? SerializedArray(a) : Adapt.adapt_structure(to, a)
 end
 Adapt.adapt(::DiskAdaptor, r::AbstractRange) = r
-# Fallback for code that calls `adapt_structure` directly, like `Adapt.@adapt_structure`.
+# Reached for arrays that aren't serialized whole once `adapt_structure` has unwrapped
+# them, and for code that calls `adapt_structure` directly, like `Adapt.@adapt_structure`.
 function Adapt.adapt_storage(to::DiskAdaptor, a::AbstractArray)
-    return adapt(to, a)
+    return serialize_whole(a) ? SerializedArray(a) : map(adapt(to), a)
 end
 
 function Adapt.adapt_storage(to::AbstractMemoryAdaptor, a::AbstractArray)

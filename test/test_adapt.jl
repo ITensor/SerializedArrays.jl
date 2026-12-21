@@ -64,6 +64,13 @@ Adapt.@adapt_structure Container
     @test memory(d) == v
     @test all(a -> a isa arrayt{elt, 2}, memory(d))
 
+    # Wrappers of arrays of arrays keep the wrapper, as `adapt` does by default.
+    w = view([x, 2x, 3x], 2:3)
+    d = disk(w)
+    @test d isa SubArray
+    @test all(a -> a isa SerializedArray{elt, 2, <:arrayt{elt, 2}}, d)
+    @test memory(d) == w
+
     # Common wrappers are serialized whole, wrapper included.
     for w in (
             view(x, 1:2, :), PermutedDimsArray(x, (2, 1)), reshape(view(x, :, 1:2), 2, 4),
