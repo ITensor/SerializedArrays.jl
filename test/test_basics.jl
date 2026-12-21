@@ -1,8 +1,8 @@
 using GPUArraysCore: @allowscalar
 using JLArrays: JLArray
-using SerializedArrays: AdjointSerializedArray, PermutedSerializedArray,
+using SerializedArrays: SerializedArrays, AdjointSerializedArray, PermutedSerializedArray,
     ReshapedSerializedArray, SerializedArray, SubSerializedArray, TransposeSerializedArray,
-    disk, memory
+    disk, memory, unsafe_free!
 using StableRNGs: StableRNG
 using Test: @test, @testset
 using TestExtras: @constinferred
@@ -24,6 +24,15 @@ arrayts = (Array, JLArray)
     @test disk(x) == a
     @test disk(x) isa SerializedArray{elt, 2, <:arrayt{elt, 2}}
     @test a[2:3, 1:2] == x[2:3, 1:2]
+
+    a = disk(x)
+    b = @view a[2:3, 2:3]
+    y = memory(a)
+    @test isfile(SerializedArrays.file(a))
+    @test isnothing(unsafe_free!(b))
+    @test !isfile(SerializedArrays.file(a))
+    @test y == x
+    @test isnothing(unsafe_free!(a))
 
     x = arrayt(zeros(elt, 4, 4))
     a = SerializedArray(x)
