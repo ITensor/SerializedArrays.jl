@@ -1,6 +1,9 @@
 module SerializedArrays
 
 export SerializedArray, disk, memory
+if VERSION >= v"1.11.0-DEV.469"
+    eval(Meta.parse("public unsafe_free!"))
+end
 
 using Adapt: Adapt, adapt
 using Base.PermutedDimsArrays: genperm
@@ -63,6 +66,21 @@ end
 #
 
 abstract type AbstractSerializedArray{T, N} <: AbstractDiskArray{T, N} end
+
+"""
+    unsafe_free!(a::AbstractSerializedArray)
+
+Delete the file on disk that stores `a`. Afterwards `a` can't be read or written, and
+neither can any other array that uses the same file, such as a view of `a` or the array `a`
+is a view of. Load what you still need with [`memory`](@ref) first.
+
+The file of a `SerializedArray` is otherwise only deleted when the Julia process exits.
+"""
+function unsafe_free!(a::AbstractSerializedArray)
+    rm(file(a); force = true)
+    return nothing
+end
+
 const AbstractSerializedMatrix{T} = AbstractSerializedArray{T, 2}
 const AbstractSerializedVector{T} = AbstractSerializedArray{T, 1}
 
