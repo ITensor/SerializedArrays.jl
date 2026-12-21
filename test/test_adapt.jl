@@ -90,3 +90,21 @@ end
         @test memory(d) == w
     end
 end
+
+# An array type whose `adapt_structure` recurses into its storage, like a GPU-friendly
+# structured array.
+struct Doubled{T, A <: AbstractVector{T}} <: AbstractVector{T}
+    parent::A
+end
+Base.size(a::Doubled) = size(a.parent)
+Base.getindex(a::Doubled, i::Int) = 2 * a.parent[i]
+Adapt.adapt_structure(to, a::Doubled) = Doubled(adapt(to, a.parent))
+
+@testset "disk serializes custom array types whole" begin
+    a = Doubled(randn(StableRNG(123), 3))
+    d = disk(a)
+    @test d isa SerializedArray{Float64, 1, typeof(a)}
+    @test memory(d) == a
+    c = disk((; a))
+    @test c.a isa SerializedArray{Float64, 1, typeof(a)}
+end

@@ -16,9 +16,9 @@ Move the arrays in `x` to disk, as `SerializedArray`s. `x` can be an array or an
 that defines `Adapt.adapt_structure`, such as a `Tuple` or `NamedTuple` of arrays, in which
 case the arrays inside it are moved to disk.
 
-An array of numbers is serialized whole, including common wrappers like `SubArray`,
-`PermutedDimsArray`, `Transpose` and `Adjoint`. An array of other objects, like an array of
-arrays, keeps its structure and has its elements moved to disk.
+An array of numbers is serialized whole, whatever its type, including wrappers like
+`SubArray` or `Transpose`. An array of other objects, like an array of arrays, keeps its
+structure and has its elements moved to disk.
 """
 disk(x) = adapt(DiskAdaptor(), x)
 
@@ -42,30 +42,15 @@ struct DeepMemoryAdaptor <: AbstractMemoryAdaptor end
 # (like arrays of arrays) have their elements adapted.
 serialize_whole(a::AbstractArray) = isbitstype(eltype(a)) || eltype(a) <: Number
 
-function Adapt.adapt_storage(to::DiskAdaptor, a::AbstractArray)
+# `DiskAdaptor` overloads `adapt` itself, so that arrays of numbers are serialized whole
+# instead of `adapt_structure` recursing into wrappers and custom array types.
+function Adapt.adapt(to::DiskAdaptor, a::AbstractArray)
     return serialize_whole(a) ? SerializedArray(a) : map(adapt(to), a)
 end
-Adapt.adapt_storage(::DiskAdaptor, r::AbstractRange) = r
-
-# Serialize array wrappers whole instead of recursing into them, which is what
-# `Adapt.adapt_structure` does for them by default.
-function adapt_wrapper_disk(to::DiskAdaptor, a::AbstractArray, wrappertype::Type)
-    serialize_whole(a) ||
-        return invoke(Adapt.adapt_structure, Tuple{Any, wrappertype}, to, a)
-    return SerializedArray(a)
-end
-# Adapt defines separate methods for the reshaped and non-reshaped `ReinterpretArray`.
-for W in (
-        unique(
-            map(
-                T -> Base.typename(T).wrapper,
-                Base.uniontypes(Base.unwrap_unionall(Adapt.WrappedArray))
-            )
-        )...,
-        Base.NonReshapedReinterpretArray,
-        Base.ReshapedReinterpretArray,
-    )
-    @eval Adapt.adapt_structure(to::DiskAdaptor, a::$W) = adapt_wrapper_disk(to, a, $W)
+Adapt.adapt(::DiskAdaptor, r::AbstractRange) = r
+# Fallback for code that calls `adapt_structure` directly, like `Adapt.@adapt_structure`.
+function Adapt.adapt_storage(to::DiskAdaptor, a::AbstractArray)
+    return adapt(to, a)
 end
 
 function Adapt.adapt_storage(to::AbstractMemoryAdaptor, a::AbstractArray)
@@ -80,7 +65,7 @@ abstract type AbstractSerializedArray{T, N} <: AbstractDiskArray{T, N} end
 const AbstractSerializedMatrix{T} = AbstractSerializedArray{T, 2}
 const AbstractSerializedVector{T} = AbstractSerializedArray{T, 1}
 
-Adapt.adapt_structure(::DiskAdaptor, a::AbstractSerializedArray) = a
+Adapt.adapt(::DiskAdaptor, a::AbstractSerializedArray) = a
 
 function Base.copy(a::AbstractSerializedArray)
     return copy(memory(a))
